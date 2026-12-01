@@ -84,6 +84,13 @@ a { color: inherit; }
 }
 .k-row { color: var(--red); }
 .k-row > span { display: block; width: max-content; white-space: pre; }
+/* Safari fix: the letters (especially commas) draw a little outside their own
+   box. Safari only clears the box when text moves or is removed, so those edges
+   were left behind as red 'dots'. Padding makes each line's box big enough to
+   hold every bit of its letters, and the negative margin keeps it in place. */
+.k-row > span, .k-line > span { padding: .3em .2em; margin: -.3em -.2em; }
+/* Each text layer repaints as a whole when lines are added or removed */
+.k-grid, .k-stage { will-change: transform; isolation: isolate; }
 .k-line { text-align: center; color: #f8e6da; }
 .k-line.is-echo { color: var(--red); }
 .k-line > span { display: block; }
