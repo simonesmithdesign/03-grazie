@@ -76,7 +76,6 @@ a { color: inherit; }
 }
 .k-grid, .k-stage { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .k-row, .k-line {
-  contain: layout paint;
   position: absolute;
   left: 0; right: 0;
   height: var(--klh);
@@ -84,10 +83,10 @@ a { color: inherit; }
   white-space: nowrap;
 }
 .k-row { color: var(--red); }
-.k-row > span { display: block; width: max-content; white-space: pre; will-change: transform; backface-visibility: hidden; }
+.k-row > span { display: block; width: max-content; white-space: pre; }
 .k-line { text-align: center; color: #f8e6da; }
 .k-line.is-echo { color: var(--red); }
-.k-line > span { display: block; will-change: transform; backface-visibility: hidden; }
+.k-line > span { display: block; }
 
 /* Wax seal: positioned by script on "SANDOS" when the sentence settles,
    spins with scroll */

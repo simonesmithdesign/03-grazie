@@ -37,7 +37,7 @@
   const t = ms => ms / SPEED;
   const wait = ms => new Promise(r => setTimeout(r, t(ms)));
   const css = () => getComputedStyle(hero);
-  const lh = () => parseFloat(css().lineHeight);
+  const lh = () => Math.round(parseFloat(css().lineHeight));
   const fs = () => parseFloat(css().fontSize);
   // Reads the board's text top (--ktop, e.g. -21px at 1440 wide) in real pixels
   const topProbe = document.createElement('div');
@@ -63,17 +63,21 @@
     const el = document.createElement('div');
     el.className = 'k-line' + (echo ? ' is-echo' : '');
     el.style.top = Math.round(y - lh() / 2) + 'px';
+    el.style.height = lh() + 'px';
     const span = document.createElement('span');
     span.textContent = text;
-    span.style.transform = 'translate3d(0,100%,0)';   // hidden until its animation starts (no flash)
+    span.style.transform = 'translate3d(0,130%,0)';   // hidden until its animation starts (no flash)
     el.append(span);
     stage.append(el);
     return el;
   }
+  // Lines travel 130% of their height so no part of a letter is left peeking
+  // through the mask edge (Safari showed these slivers as small 'dots')
+  const HIDE = 130;
   const up = (el, ms = 460, delay = 0) =>
-    anim(el.firstChild, [{ transform: 'translate3d(0,100%,0)' }, { transform: 'translate3d(0,0,0)' }], ms, IN, delay);
+    anim(el.firstChild, [{ transform: `translate3d(0,${HIDE}%,0)` }, { transform: 'translate3d(0,0,0)' }], ms, IN, delay);
   const away = (el, ms = 360, delay = 0) =>
-    anim(el.firstChild, [{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(0,-100%,0)' }], ms, OUT, delay);
+    anim(el.firstChild, [{ transform: 'translate3d(0,0,0)' }, { transform: `translate3d(0,-${HIDE}%,0)` }], ms, OUT, delay);
 
   // A phrase of one or more lines, centred on y
   function block(lines, y, echo = false) {
@@ -117,6 +121,7 @@
       const row = document.createElement('div');
       row.className = 'k-row';
       row.style.top = Math.round(mid - L / 2 + k * L) + 'px';
+      row.style.height = L + 'px';
       const span = document.createElement('span');
       span.textContent = Array(repeats).fill(text).join(' ');
       span.style.opacity = 0;
@@ -130,7 +135,7 @@
     const centre = Math.round(-(rowW - W) / 2);
     // Gentle version: each row glides in from a short distance while fading up,
     // drifts slowly, then glides on and fades out. Less travel = easier on the eye.
-    const TRAVEL = W * 0.35;
+    const TRAVEL = Math.round(W * 0.35);
     await Promise.all(list.map(({ span, k }, i) => {
       const dir = k % 2 ? -1 : 1;                              // odd rows travel left, even rows right
       const rest = centre - dir * 20;
@@ -155,10 +160,10 @@
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     const IN_MS = 640, OUT_MS = 520, total = IN_MS + holdMs + OUT_MS;
     await Promise.all(groups.flatMap(({ k, els }) => els.map(el => el.firstChild.animate([
-      { transform: 'translate3d(0,100%,0)', easing: 'cubic-bezier(.25, 1, .5, 1)' },
+      { transform: 'translate3d(0,130%,0)', easing: 'cubic-bezier(.25, 1, .5, 1)' },
       { transform: 'translate3d(0,0,0)', offset: IN_MS / total },
       { transform: 'translate3d(0,0,0)', offset: (IN_MS + holdMs) / total, easing: 'cubic-bezier(.5, 0, .75, 0)' },
-      { transform: 'translate3d(0,-100%,0)' }
+      { transform: 'translate3d(0,-130%,0)' }
     ], { duration: t(total), delay: t((k - 1) * 65), fill: 'both' }).finished)));
     groups.forEach(g => g.els.forEach(el => el.remove()));
   }
@@ -195,8 +200,10 @@
 
   function showStatic() {
     stage.replaceChildren();
+    stampImg.getAnimations().forEach(a => a.cancel());
     const ys = layout();
     LINES.forEach((w, i) => { line(w, ys[i]).firstChild.style.transform = 'none'; });
+    stampImg.style.transform = 'rotate(-5.04deg)';
     placeStamp(ys);
     stampImg.style.opacity = 1;
   }
@@ -212,16 +219,45 @@
         else await wait(p.hold || 0);
       }
       await sentence(els);
+      finished = true;
+      if (sizeChanged) redrawFinished();
     } catch (e) {
+      finished = true;
       grid.replaceChildren();
       showStatic();
       address.style.opacity = 1;
     }
   }
 
-  const ready = document.fonts ? document.fonts.ready : Promise.resolve();
-  ready.then(() => {
-    if (reduceMotion) { showStatic(); addEventListener('resize', showStatic); }
+  // Wait for the headline font itself before measuring anything (Safari can say
+  // fonts are 'ready' before the web font has actually loaded)
+  const fontReady = document.fonts
+    ? Promise.race([document.fonts.load('700 80px "Akzidenz Extended"').then(() => document.fonts.ready),
+                    new Promise(r => setTimeout(r, 2500))])
+    : Promise.resolve();
+
+  // If the window changes width (e.g. dragging a small Safari window bigger), the
+  // finished layout is redrawn at the new size so nothing overlaps. While the
+  // animation is still playing it is left to finish, then redrawn. Tiny or
+  // height-only changes (page frames settling, phone address bars) are ignored.
+  let finished = false, sizeChanged = false, lastW = innerWidth, resizeTimer;
+  function redrawFinished() {
+    grid.replaceChildren();
+    showStatic();
+    address.style.opacity = 1;
+    address.style.transform = 'translateX(-50%)';
+  }
+  addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (Math.abs(innerWidth - lastW) < 4) return;
+      lastW = innerWidth;
+      if (finished) redrawFinished(); else sizeChanged = true;
+    }, 200);
+  });
+
+  fontReady.then(() => {
+    if (reduceMotion) { finished = true; showStatic(); address.style.opacity = 1; }
     else play();
   });
 
