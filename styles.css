@@ -1,5 +1,5 @@
 /* GRAZIE — coming soon · OPTION 3 (full sentence as kinetic type in the hero)
-   Built from Figma frame "Landing Page 3" (1440px wide).
+   Built from Figma frame "Landing Page 11 (option 3)" (1440px wide).
    Desktop/tablet scale from the 1440 design with --u (1 design px).
    Phones (<=700px) get their own layout. */
 
@@ -40,11 +40,14 @@ a { color: inherit; }
 }
 
 /* ---------- SCROLL STRUCTURE ----------
-   The hero fills the screen and scrolls up normally; the blue footer
-   sits underneath it and is revealed as the hero slides away. */
+   The hero keeps the Figma board's proportions (966px tall at 1440 wide),
+   so on most screens it runs a little taller than the window. It is never
+   shorter than the screen. It scrolls up normally; the blue footer sits
+   underneath it and is revealed as the hero slides away. */
 .hero {
   position: relative; z-index: 2;
-  height: 100vh; height: 100svh;
+  height: max(100vh, calc(966 * var(--u)));
+  height: max(100svh, calc(966 * var(--u)));
   box-shadow: 0 30px 60px rgba(0, 0, 0, calc(.45 * var(--lift, 1)));
 }
 .footer { position: sticky; bottom: 0; z-index: 1; }
@@ -54,23 +57,17 @@ a { color: inherit; }
   overflow: hidden;
   background: #111;
 }
-.hero-panels { position: absolute; inset: 0; display: flex; }
-.panel {
-  position: relative;
-  height: 100%;
-  background: url("assets/tomatoes.webp") no-repeat;
-  background-size: cover;
+.hero-photo {
+  position: absolute; inset: 0;
+  background: url("assets/hero-garden.webp") center / cover no-repeat;
   animation: panelIn 1.4s var(--ease-out) both;
 }
-.panel::after { content: ""; position: absolute; inset: 0; background: rgba(0, 0, 0, .5); }
-.panel-l { width: calc(407.45 * var(--u)); background-position: 100% 0; }
-.panel-m { width: calc(577.2 * var(--u)); background-position: 100% 0; animation-delay: .08s; }
-.panel-r { flex: 1; background-position: 31.5% 0; animation-delay: .16s; }
+.hero-photo::after { content: ""; position: absolute; inset: 0; background: rgba(0, 0, 0, .4); }
 
 /* Kinetic type layer (Figma: Akzidenz 80px / 74px leading, top -21px) */
 .hero {
   --kf: calc(80 * var(--u));
-  --klh: calc(74 * var(--u));
+  --klh: calc(78 * var(--u));
   --ktop: calc(-21 * var(--u));
   font-family: var(--display);
   font-weight: 700;
@@ -79,6 +76,7 @@ a { color: inherit; }
 }
 .k-grid, .k-stage { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .k-row, .k-line {
+  contain: layout paint;
   position: absolute;
   left: 0; right: 0;
   height: var(--klh);
@@ -86,17 +84,17 @@ a { color: inherit; }
   white-space: nowrap;
 }
 .k-row { color: var(--red); }
-.k-row > span { display: block; width: max-content; will-change: transform; }
-.k-line { text-align: center; color: #ecdace; }
+.k-row > span { display: block; width: max-content; white-space: pre; will-change: transform; backface-visibility: hidden; }
+.k-line { text-align: center; color: #f8e6da; }
 .k-line.is-echo { color: var(--red); }
-.k-line > span { display: block; will-change: transform; }
+.k-line > span { display: block; will-change: transform; backface-visibility: hidden; }
 
 /* Wax seal: positioned by script on "SANDOS" when the sentence settles,
    spins with scroll */
 .stamp {
   position: absolute;
   z-index: 2;
-  width: calc(142.06 * var(--u));
+  width: calc(137.46 * var(--u));
   left: 0; top: 0;
   transform: translate(-50%, -50%) rotate(var(--spin, 0deg));
   will-change: transform;
@@ -109,8 +107,8 @@ a { color: inherit; }
   z-index: 1;
   width: calc(257.81 * var(--u));
   height: auto;
-  left: calc(50% + 8.91 * var(--u));
-  bottom: calc(68 * var(--u));
+  left: calc(50% + 2.91 * var(--u));
+  bottom: calc(64.4 * var(--u));
   transform: translateX(-50%);
 }
 /* Hidden while the type is moving; the script pops it in once the full sentence has landed */
@@ -120,34 +118,35 @@ a { color: inherit; }
 @keyframes lineUp { from { transform: translateY(105%); } to { transform: none; } }
 @keyframes fadeUp { from { opacity: 0; translate: 0 14px; } to { opacity: 1; translate: 0 0; } }
 
-/* ---------- 3. FOOTER ---------- */
+/* ---------- 3. FOOTER (519px tall in Figma) ---------- */
 .footer {
   background: var(--blue);
-  padding: 95px 20px 68px;   /* 451px tall in the Figma board */
+  padding: 122px 20px 109px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   font-weight: 600;
 }
-.logo { width: 71px; height: auto; margin-left: 1px; }
+.logo { width: 71px; height: auto; position: relative; left: .5px; }
 
+/* Address centred; phone ends 142px left of centre, Instagram ends 193px right of centre */
 .contact {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: start;
-  width: fit-content;
-  min-width: min(423px, 100%);
-  max-width: 100%;
-  margin-top: 31px;
+  position: relative;
+  margin-top: 26.3px;
   font-size: 12.978px;
   letter-spacing: .6489px;
 }
-.phone { justify-self: start; margin-top: 7px; text-decoration: none; white-space: nowrap; }
-.insta { justify-self: end; margin-top: 7px; text-underline-offset: 2px; white-space: nowrap; }
+.phone, .insta {
+  position: absolute;
+  top: 12.2px;
+  white-space: nowrap;
+  text-underline-offset: 2px;
+}
+.phone { right: calc(50% + 142px); }
+.insta { right: calc(50% - 193px); }
 .coords {
-  margin: 0 12px;
-  position: relative;
+  margin: 0;
   font-size: 17.844px;
   line-height: 20px;
   letter-spacing: .8922px;
@@ -156,7 +155,8 @@ a { color: inherit; }
 .phone:hover, .insta:hover { opacity: .7; }
 
 .curious {
-  margin: 26px 0 0;
+  margin: 23px 0 0;
+  position: relative; left: .5px;
   font-size: 17.844px;
   letter-spacing: .8922px;
 }
@@ -167,8 +167,8 @@ a { color: inherit; }
   align-items: flex-end;
   width: 314px;
   max-width: 100%;
-  margin-top: 40px;
-  border-bottom: 0.82px solid var(--cream);
+  margin-top: 44.7px;
+  border-bottom: 0.82px solid rgba(237, 218, 206, .5);   /* Figma: cream line at 50% */
 }
 .signup input {
   flex: 1;
@@ -211,7 +211,7 @@ a { color: inherit; }
 .signup.is-done { border-bottom-color: transparent; }
 .signup.is-done .signup-msg { top: 4px; font-size: 15px; }
 
-.signoff { width: 116px; height: auto; margin-top: 39px; }
+.signoff { width: 116px; height: auto; margin-top: 37.5px; }
 
 /* Footer pieces rise in when scrolled into view */
 .js .reveal { opacity: 0; translate: 0 16px; transition: opacity .9s var(--ease-out), translate .9s var(--ease-out); }
@@ -223,17 +223,18 @@ a { color: inherit; }
 
 /* ---------- PHONES ---------- */
 @media (max-width: 700px) {
-  .panel-l, .panel-r { display: none; }
-  .panel-m { width: 100%; background-size: cover; background-position: 50% 40%; }
+  .hero-photo { background-image: url("assets/hero-garden-1000.webp"); background-position: 42% 50%; }
 
   .hero { --kf: 5.8vw; --klh: 5.9vw; --ktop: 4vw; }
   .stamp { width: 12vw; }
   .address { width: min(72vw, 300px); left: 50%; bottom: 9%; }
 
 
-  .contact { grid-template-columns: 1fr 1fr; width: 100%; min-width: 0; max-width: 340px; row-gap: 22px; }
+  .contact { display: grid; grid-template-columns: 1fr 1fr; width: 100%; max-width: 340px; row-gap: 22px; left: 0; }
+  .phone, .insta { position: static; }
   .coords { grid-column: 1 / -1; grid-row: 1; margin: 0; white-space: normal; }
   .logo, .coords, .curious, .signup, .signoff { left: 0; }
+  .footer { padding: 96px 20px 88px; }
   .phone { justify-self: center; margin: 0; }
   .insta { justify-self: center; margin: 0; }
   .curious { margin-top: 36px; }

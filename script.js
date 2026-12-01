@@ -4,23 +4,32 @@
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ---------- Kinetic type ----------
-     Plays on a loop from the moment the page opens. Each phrase takes a turn
+     Plays from the moment the page opens. Each phrase takes a turn
      in the middle of the screen and multiplies (rows sweeping across, or a
      stack running up and down), then the whole sentence builds line by line
-     into the Figma layout, the wax seal lands on it, it holds, and it loops. */
+     into the Figma layout, the wax seal lands on it and the address pops in.
+     It plays once per page load and then stays on the finished layout. */
   const hero = document.querySelector('.hero');
   const grid = document.getElementById('kGrid');
   const stage = document.getElementById('kStage');
   const stamp = document.getElementById('stamp');
   const stampImg = stamp.querySelector('img');
   const address = document.querySelector('.address');
-  // The sentence, in the line breaks used on the Figma board
+  // The finished sentence, in the line breaks used on the Figma board
   const LINES = [
     'NEIGHBOURHOOD DELI,', 'SPECIALITY GROCER,', 'EVERYDAY ESSENTIALS,',
-    'GOURMET GOODS,', 'COFFEE, SANDOS &', 'EVERYTHING YOU DIDN’T', 'KNOW YOU NEEDED.'
+    'GOURMET GOODS,', 'COFFEE, SANDOS &', "EVERYTHING YOU DIDN'T", 'KNOW YOU NEEDED.'
+  ];
+  // How it reads while it animates: five beats, in this order.
+  // Long beats are split over two lines so they fit the screen.
+  const PHRASES = [
+    { lines: ['NEIGHBOURHOOD DELI,'], effect: 'rows' },
+    { lines: ['SPECIALITY GROCER,'], effect: 'stack' },
+    { lines: ['EVERYDAY ESSENTIALS,'], effect: 'rows' },
+    { lines: ['GOURMET GOODS,', 'COFFEE, SANDOS'], effect: 'stack', hold: 750 },        // stays up a little longer
+    { lines: ['& EVERYTHING YOU', "DIDN'T KNOW YOU NEEDED."], effect: null, hold: 1200 }  // a little longer, then the full sentence
   ];
   const SPEED = 1.15;   // raise to play faster, lower to play slower
-  const HOLD_MS = 3000; // how long the finished sentence stays up
 
   const IN = 'cubic-bezier(.16, 1, .3, 1)';
   const SWEEP = 'cubic-bezier(.7, 0, .2, 1)';
@@ -36,70 +45,122 @@
   hero.append(topProbe);
   const top0 = () => topProbe.offsetTop;
 
+  // Phrases play in the middle of what's on screen (the hero can be taller than the window)
+  const midY = () => Math.min(hero.clientHeight, innerHeight) / 2;
+  const mid = midY;
+
+  // Runs an animation and, when it ends, writes the end state into the element and
+  // drops the animation, so finished animations can't pile up and fight each other
   function anim(el, frames, ms, easing, delay = 0) {
-    return el.animate(frames, { duration: t(ms), delay: t(delay), easing, fill: 'both' }).finished;
+    const a = el.animate(frames, { duration: t(ms), delay: t(delay), easing, fill: 'both' });
+    return a.finished.then(() => {
+      const last = frames[frames.length - 1];
+      for (const k in last) if (k !== 'offset' && k !== 'easing') el.style[k] = last[k];
+      a.cancel();
+    });
   }
   function line(text, y, echo = false) {
     const el = document.createElement('div');
     el.className = 'k-line' + (echo ? ' is-echo' : '');
-    el.style.top = (y - lh() / 2) + 'px';
+    el.style.top = Math.round(y - lh() / 2) + 'px';
     const span = document.createElement('span');
     span.textContent = text;
+    span.style.transform = 'translate3d(0,100%,0)';   // hidden until its animation starts (no flash)
     el.append(span);
     stage.append(el);
     return el;
   }
   const up = (el, ms = 460, delay = 0) =>
-    anim(el.firstChild, [{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }], ms, IN, delay);
+    anim(el.firstChild, [{ transform: 'translate3d(0,100%,0)' }, { transform: 'translate3d(0,0,0)' }], ms, IN, delay);
   const away = (el, ms = 360, delay = 0) =>
-    anim(el.firstChild, [{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }], ms, OUT, delay);
+    anim(el.firstChild, [{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(0,-100%,0)' }], ms, OUT, delay);
 
-  // Bring a phrase into the middle, pushing the previous one up and out
-  async function enter(text, prev) {
-    const el = line(text, hero.clientHeight / 2);
-    await Promise.all([prev ? away(prev) : null, up(el, 460, prev ? 90 : 0)]);
-    if (prev) prev.remove();
-    return el;
+  // A phrase of one or more lines, centred on y
+  function block(lines, y, echo = false) {
+    const L = lh(), first = y - (lines.length - 1) * L / 2;
+    return lines.map((text, i) => line(text, first + i * L, echo));
+  }
+  const upAll = (els, ms, delay = 0) => Promise.all(els.map((el, i) => up(el, ms, delay + i * 60)));
+  const awayAll = (els, ms, delay = 0) => Promise.all(els.map((el, i) => away(el, ms, delay + i * 45)));
+
+  // Bring a phrase into the middle. The previous phrase lifts out first and the
+  // new one only rises in once it has nearly cleared, so the two never pile up.
+  const SWAP_OUT_MS = 380, SWAP_GAP_MS = 300;
+  async function enter(lines, prev) {
+    const els = block(lines, mid());
+    await Promise.all([
+      prev ? awayAll(prev, SWAP_OUT_MS) : null,
+      upAll(els, 520, prev ? SWAP_GAP_MS : 0)
+    ]);
+    if (prev) prev.forEach(el => el.remove());
+    return els;
   }
 
-  // Effect A: copies sweep in as rows from alternate sides, drift, sweep out
+  // Effect A: copies sweep in as rows from alternate sides, drift, sweep out.
+  // Each row runs one continuous animation on the GPU (no pauses between
+  // stages), with just enough repeats to cover the screen, for smooth motion.
   async function rows(text) {
-    const H = hero.clientHeight, W = hero.clientWidth, L = lh(), mid = H / 2;
-    const count = Math.ceil(H / L / 2) + 1, list = [];
+    const H = hero.clientHeight, W = hero.clientWidth, L = lh(), mid = midY();
+    // measure one copy once, then build every row before anything moves
+    const probe = document.createElement('span');
+    probe.textContent = text + ' ';
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
+    grid.append(probe);
+    const unit = probe.getBoundingClientRect().width;
+    probe.remove();
+    const repeats = Math.ceil((W * 1.6) / unit) + 1;
+    const rowW = unit * repeats;
+    const count = Math.ceil(Math.max(mid, H - mid) / L) + 1, list = [];
+    const frag = document.createDocumentFragment();
     for (let k = -count; k <= count; k++) {
       if (!k) continue;
       const row = document.createElement('div');
       row.className = 'k-row';
-      row.style.top = (mid - L / 2 + k * L) + 'px';
+      row.style.top = Math.round(mid - L / 2 + k * L) + 'px';
       const span = document.createElement('span');
-      span.textContent = Array(8).fill(text).join(' ');
+      span.textContent = Array(repeats).fill(text).join(' ');
+      span.style.opacity = 0;
       row.append(span);
-      grid.append(row);
+      frag.append(row);
       list.push({ span, k });
     }
-    list.sort((a, b) => Math.abs(a.k) - Math.abs(b.k));
-    const pos = list.map(({ span, k }) => -(span.offsetWidth - W) / 2 + (k % 2 ? -30 : 30));
-    await Promise.all(list.map(({ span, k }, i) => anim(span,
-      [{ transform: `translateX(${k % 2 ? W : -span.offsetWidth}px)` }, { transform: `translateX(${pos[i]}px)` }],
-      540, SWEEP, i * 28)));
-    await Promise.all(list.map(({ span, k }, i) => anim(span,
-      [{ transform: `translateX(${pos[i]}px)` }, { transform: `translateX(${pos[i] + (k % 2 ? -50 : 50)}px)` }],
-      420, 'linear')));
-    await Promise.all(list.map(({ span, k }, i) => anim(span,
-      [{ transform: `translateX(${pos[i] + (k % 2 ? -50 : 50)}px)` }, { transform: `translateX(${k % 2 ? -span.offsetWidth : W}px)` }],
-      460, SWEEP, (list.length - 1 - i) * 24)));
+    grid.append(frag);
+    list.sort((a, b) => Math.abs(a.k) - Math.abs(b.k));      // centre outwards
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); // let it paint once
+    const centre = Math.round(-(rowW - W) / 2);
+    // Gentle version: each row glides in from a short distance while fading up,
+    // drifts slowly, then glides on and fades out. Less travel = easier on the eye.
+    const TRAVEL = W * 0.35;
+    await Promise.all(list.map(({ span, k }, i) => {
+      const dir = k % 2 ? -1 : 1;                              // odd rows travel left, even rows right
+      const rest = centre - dir * 20;
+      return span.animate([
+        { transform: `translate3d(${rest - dir * TRAVEL}px,0,0)`, opacity: 0, easing: 'cubic-bezier(.25, 1, .5, 1)' },
+        { transform: `translate3d(${rest - dir * TRAVEL * .78}px,0,0)`, opacity: 1, offset: .05, easing: 'cubic-bezier(.25, 1, .5, 1)' },
+        { transform: `translate3d(${rest}px,0,0)`, opacity: 1, offset: .36, easing: 'linear' },
+        { transform: `translate3d(${rest + dir * 40}px,0,0)`, opacity: 1, offset: .68, easing: 'cubic-bezier(.5, 0, .75, 0)' },
+        { transform: `translate3d(${rest + dir * 40 + dir * TRAVEL * .82}px,0,0)`, opacity: 1, offset: .95 },
+        { transform: `translate3d(${rest + dir * 40 + dir * TRAVEL}px,0,0)`, opacity: 0 }
+      ], { duration: t(2600), delay: t(i * 45), fill: 'both' }).finished;
+    }));
     grid.replaceChildren();
   }
 
-  // Effect B: copies stack above and below, then collapse back
-  async function stack(text) {
-    const H = hero.clientHeight, L = lh(), mid = H / 2;
-    const count = Math.ceil(H / L / 2) + 1, echoes = [];
-    for (let k = 1; k <= count; k++) echoes.push(line(text, mid - k * L, true), line(text, mid + k * L, true));
-    await Promise.all(echoes.map((el, i) => up(el, 420, Math.floor(i / 2) * 55)));
-    await wait(320);
-    await Promise.all(echoes.slice().reverse().map((el, i) => away(el, 320, Math.floor(i / 2) * 45)));
-    echoes.forEach(el => el.remove());
+  // Effect B: copies stack above and below, hold, then collapse back.
+  // One continuous animation per line (rise, hold, lift away).
+  async function stack(lines, holdMs = 320) {
+    const H = hero.clientHeight, step = lh() * lines.length, mid = midY();
+    const count = Math.ceil(Math.max(mid, H - mid) / step) + 1, groups = [];
+    for (let k = 1; k <= count; k++) groups.push({ k, els: [...block(lines, mid - k * step, true), ...block(lines, mid + k * step, true)] });
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const IN_MS = 640, OUT_MS = 520, total = IN_MS + holdMs + OUT_MS;
+    await Promise.all(groups.flatMap(({ k, els }) => els.map(el => el.firstChild.animate([
+      { transform: 'translate3d(0,100%,0)', easing: 'cubic-bezier(.25, 1, .5, 1)' },
+      { transform: 'translate3d(0,0,0)', offset: IN_MS / total },
+      { transform: 'translate3d(0,0,0)', offset: (IN_MS + holdMs) / total, easing: 'cubic-bezier(.5, 0, .75, 0)' },
+      { transform: 'translate3d(0,-100%,0)' }
+    ], { duration: t(total), delay: t((k - 1) * 65), fill: 'both' }).finished)));
+    groups.forEach(g => g.els.forEach(el => el.remove()));
   }
 
   // The full sentence builds into the board layout
@@ -108,13 +169,13 @@
     return LINES.map((_, i) => top + i * L + L / 2);
   }
   function placeStamp(ys) {
-    // Figma: seal centre sits 181.59px right of centre and 30px below the middle of "COFFEE, SANDOS &"
+    // Figma: seal centre sits 201.1px right of centre, on the line between "COFFEE, SANDOS &" and the line below
     const f = fs();
-    stamp.style.left = (hero.clientWidth / 2 + f * 2.27) + 'px';
-    stamp.style.top = (ys[4] + f * 0.38) + 'px';
+    stamp.style.left = (hero.clientWidth / 2 + f * 2.514) + 'px';
+    stamp.style.top = (ys[4] + f * 0.5) + 'px';
   }
   async function sentence(prev) {
-    if (prev) { await away(prev); prev.remove(); }
+    if (prev) { await awayAll(prev, 360); prev.forEach(el => el.remove()); }
     const ys = layout();
     const lines = LINES.map((w, i) => line(w, ys[i]));
     placeStamp(ys);
@@ -129,46 +190,39 @@
       { opacity: 0, transform: 'translateX(-50%) translateY(14px) scale(.9)' },
       { opacity: 1, transform: 'translateX(-50%) translateY(0) scale(1)' }
     ], 520, 'cubic-bezier(.3, 1.5, .5, 1)');
-    await wait(HOLD_MS);
-    await Promise.all([
-      anim(address, [{ opacity: 1, transform: 'translateX(-50%) translateY(0) scale(1)' }, { opacity: 0, transform: 'translateX(-50%) translateY(8px) scale(.96)' }], 300, OUT),
-      anim(stampImg, [{ opacity: 1, transform: 'rotate(-5.04deg) scale(1)' }, { opacity: 0, transform: 'rotate(-5.04deg) scale(.6)' }], 300, OUT),
-      ...lines.map((el, i) => away(el, 420, i * 55))
-    ]);
-    lines.forEach(el => el.remove());
+    // Plays once: everything stays in place from here on.
   }
 
   function showStatic() {
     stage.replaceChildren();
     const ys = layout();
-    LINES.forEach((w, i) => line(w, ys[i]));
+    LINES.forEach((w, i) => { line(w, ys[i]).firstChild.style.transform = 'none'; });
     placeStamp(ys);
     stampImg.style.opacity = 1;
   }
 
-  async function loop() {
-    for (;;) {
-      try {
-        let el = null;
-        for (let i = 0; i < LINES.length - 1; i++) {
-          el = await enter(LINES[i], el);
-          await (i % 2 ? stack(LINES[i]) : rows(LINES[i]));
-        }
-        el = await enter(LINES[LINES.length - 1], el);
-        await wait(250);
-        await sentence(el);
-        await wait(200);
-      } catch (e) {
-        grid.replaceChildren(); stage.replaceChildren();
-        await wait(300);
+  // Plays once each time the page is opened or refreshed, then rests on the finished layout
+  async function play() {
+    try {
+      let els = null;
+      for (const p of PHRASES) {
+        els = await enter(p.lines, els);
+        if (p.effect === 'rows') await rows(p.lines[0]);
+        else if (p.effect === 'stack') await stack(p.lines, p.hold || 320);
+        else await wait(p.hold || 0);
       }
+      await sentence(els);
+    } catch (e) {
+      grid.replaceChildren();
+      showStatic();
+      address.style.opacity = 1;
     }
   }
 
   const ready = document.fonts ? document.fonts.ready : Promise.resolve();
   ready.then(() => {
     if (reduceMotion) { showStatic(); addEventListener('resize', showStatic); }
-    else loop();
+    else play();
   });
 
   /* ---------- Scroll effects ----------
